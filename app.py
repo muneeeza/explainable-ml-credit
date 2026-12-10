@@ -8,215 +8,401 @@ import streamlit as st
 import friendly as fr
 from explain import explain
 
-st.set_page_config(page_title='Credit risk, explained', page_icon='💳', layout='wide')
+
+st.set_page_config(
+    page_title="Payment Risk Checker",
+    page_icon="💳",
+    layout="centered",
+)
 
 ROOT = Path(__file__).parent
-KEY = 'in_'  # prefix for the session-state key of every input widget
+KEY = "in_"
 
 
 @st.cache_resource
 def load():
-    return joblib.load(ROOT / 'artifacts' / 'bundle.joblib')
+    return joblib.load(ROOT / "artifacts" / "bundle.joblib")
 
 
 @st.cache_data
 def load_scores(model_name):
     try:
-        df = pd.read_csv(ROOT / 'artifacts' / 'model_results.csv')
-        row = df[df['model'] == model_name].iloc[0]
-        return {k: float(row[k]) for k in ['test_auc', 'accuracy', 'balanced_accuracy']}
+        df = pd.read_csv(ROOT / "artifacts" / "model_results.csv")
+        row = df[df["model"] == model_name].iloc[0]
+        return {
+            key: float(row[key])
+            for key in ["test_auc", "accuracy", "balanced_accuracy"]
+        }
     except Exception:
         return None
 
 
 try:
-    b = load()
+    bundle = load()
 except FileNotFoundError:
-    st.error('Model file missing. Run `python train.py` first so that `artifacts/bundle.joblib` exists.')
+    st.error(
+        "The trained model could not be found. "
+        "Make sure `artifacts/bundle.joblib` is included in your project."
+    )
     st.stop()
 
-names = list(b['background'].columns)
 
-# ----------------------------------------------------------------------------- sidebar
-with st.sidebar:
-    st.header('About this app')
-    st.write("It estimates the chance that a credit-card client **misses next month's payment**, "
-             'and explains in plain language what pushed the estimate up or down.')
-    st.markdown('**How to use it**\n\n1. Fill in the client details (or press an example button).\n'
-                '2. Press **Check risk and explain**.\n3. Read the explanation, or open the technical tab.')
-    st.divider()
-    st.caption(f"Prediction model: {b['selected']}")
-    scores = load_scores(b['selected'])
-    if scores:
-        st.caption(f"On unseen test clients: ranking quality (AUC) {scores['test_auc']:.2f}, "
-                   f"overall accuracy {scores['accuracy']:.0%}, balanced accuracy {scores['balanced_accuracy']:.0%}.")
-    st.caption('Data: UCI "Default of Credit Card Clients" (Taiwan, 2005).')
-
-# ----------------------------------------------------------------------------- header
-st.title('Credit card default risk, explained')
-st.write("Enter a client's details. The app estimates the chance of a missed payment next month "
-         'and shows which details pushed that estimate up or down.')
-st.info('Educational demo built on old Taiwanese data. It is **not** a lending tool and must not be used to make '
-        'real decisions about real people. Please do not enter real customer data.')
+names = list(bundle["background"].columns)
 
 
-# ----------------------------------------------------------------------------- inputs
-def apply_example(kind, bundle):
-    for n, v in fr.example_profile(kind, bundle).items():
-        st.session_state[KEY + n] = v
+# ------------------------------- visual styling
+st.markdown(
+    """
+    <style>
+      .block-container {
+        max-width: 900px;
+        padding-top: 2.2rem;
+        padding-bottom: 3rem;
+      }
+      .eyebrow {
+        color: #64748b;
+        font-size: 0.76rem;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        margin-bottom: 0.35rem;
+      }
+      .subtle {
+        color: #64748b;
+        font-size: 0.96rem;
+      }
+      div[data-testid="stMetric"] {
+        background: rgba(128, 128, 128, 0.07);
+        border: 1px solid rgba(128, 128, 128, 0.16);
+        border-radius: 14px;
+        padding: 1rem 1.1rem;
+      }
+      div[data-testid="stForm"] {
+        border: 1px solid rgba(128, 128, 128, 0.20);
+        border-radius: 16px;
+        padding: 1.15rem 1.2rem 0.8rem 1.2rem;
+      }
+      div.stButton > button {
+        border-radius: 10px;
+      }
+      div.stFormSubmitButton > button {
+        min-height: 2.8rem;
+        border-radius: 10px;
+        font-weight: 650;
+      }
+      [data-testid="stExpander"] {
+        border-radius: 12px;
+      }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 
-for n, v in fr.example_profile('typical', b).items():
-    if KEY + n not in st.session_state:
-        st.session_state[KEY + n] = v
-
-st.subheader('Client details')
-st.caption('Quick start:')
-c1, c2, c3 = st.columns(3)
-c1.button('Typical client', on_click=apply_example, args=('typical', b), key='ex_typical')
-c2.button('Example: reliable payer', on_click=apply_example, args=('low', b), key='ex_low')
-c3.button('Example: struggling payer', on_click=apply_example, args=('high', b), key='ex_high')
+# ------------------------------- header
+st.markdown('<div class="eyebrow">PAYMENT RISK • EDUCATIONAL TOOL</div>', unsafe_allow_html=True)
+st.title("Payment Risk Checker")
+st.markdown(
+    '<div class="subtle">Get a simple estimate of whether a cardholder may miss their next payment.</div>',
+    unsafe_allow_html=True,
+)
+st.write("")
 
 
-def field(n):
-    label = fr.LABELS[n]
-    if n == 'LIMIT_BAL' or n.startswith(('BILL_AMT', 'PAY_AMT')):
-        label += ' (TWD)'
-    help_text = fr.HELP.get(n)
-    if n in b['categories']:
-        return st.selectbox(label, b['categories'][n], key=KEY + n,
-                            format_func=lambda v, n=n: fr.category_label(n, v), help=help_text)
-    lo, hi = float(b['minimum'][n]), float(b['maximum'][n])
-    step = 1.0 if n == 'AGE' else 1000.0
-    return st.number_input(label, min_value=lo, max_value=hi, step=step, format='%.0f', key=KEY + n, help=help_text)
+# ------------------------------- input helpers
+def apply_example(kind, model_bundle):
+    for name, value in fr.example_profile(kind, model_bundle).items():
+        st.session_state[KEY + name] = value
 
 
-def section(title, group, columns=3):
-    st.markdown(f'**{title}**')
+for name, value in fr.example_profile("typical", bundle).items():
+    if KEY + name not in st.session_state:
+        st.session_state[KEY + name] = value
+
+
+def field(name):
+    label = fr.LABELS[name]
+    if name == "LIMIT_BAL" or name.startswith(("BILL_AMT", "PAY_AMT")):
+        label += " (TWD)"
+
+    help_text = fr.HELP.get(name)
+
+    if name in bundle["categories"]:
+        return st.selectbox(
+            label,
+            bundle["categories"][name],
+            key=KEY + name,
+            format_func=lambda value, n=name: fr.category_label(n, value),
+            help=help_text,
+        )
+
+    low = float(bundle["minimum"][name])
+    high = float(bundle["maximum"][name])
+    step = 1.0 if name == "AGE" else 1000.0
+
+    return st.number_input(
+        label,
+        min_value=low,
+        max_value=high,
+        step=step,
+        format="%.0f",
+        key=KEY + name,
+        help=help_text,
+    )
+
+
+def fields(group, columns=2):
     cols = st.columns(columns)
-    for i, n in enumerate(group):
-        with cols[i % columns]:
-            values[n] = field(n)
+    for index, name in enumerate(group):
+        with cols[index % columns]:
+            values[name] = field(name)
 
+
+# ------------------------------- example profiles
+st.markdown("#### Start with an example")
+st.caption("Choose a sample profile to fill in the form, or enter your own details below.")
+
+example_cols = st.columns(3)
+example_cols[0].button(
+    "Typical client",
+    use_container_width=True,
+    on_click=apply_example,
+    args=("typical", bundle),
+    key="ex_typical",
+)
+example_cols[1].button(
+    "Reliable payer",
+    use_container_width=True,
+    on_click=apply_example,
+    args=("low", bundle),
+    key="ex_low",
+)
+example_cols[2].button(
+    "Struggling payer",
+    use_container_width=True,
+    on_click=apply_example,
+    args=("high", bundle),
+    key="ex_high",
+)
+
+
+# ------------------------------- input form
+st.markdown("#### Customer details")
+st.caption("Only a few details are needed to get started. You can add more information if you have it.")
 
 values = {}
-with st.form('client'):
-    section('1. About the client', ['LIMIT_BAL', 'AGE', 'SEX', 'EDUCATION', 'MARRIAGE'])
-    section('2. Repayment history (did they pay on time?)', fr.PAY_COLUMNS)
-    section('3. Monthly bill amounts', [f'BILL_AMT{k}' for k in range(1, 7)])
-    section('4. Amounts paid each month', [f'PAY_AMT{k}' for k in range(1, 7)])
-    submitted = st.form_submit_button('Check risk and explain', type='primary')
 
+with st.form("client"):
+    st.markdown("**Basic details**")
+    basic_cols = st.columns(3)
+    for index, name in enumerate(["LIMIT_BAL", "AGE", "PAY_0"]):
+        with basic_cols[index]:
+            values[name] = field(name)
+
+    with st.expander("Add more details (optional)"):
+        st.caption("These fields are pre-filled with a typical profile. Change them if you know the customer's details.")
+
+        st.markdown("**Personal details**")
+        fields(["SEX", "EDUCATION", "MARRIAGE"], columns=3)
+
+        st.markdown("**Previous repayment history**")
+        fields(["PAY_2", "PAY_3", "PAY_4", "PAY_5", "PAY_6"], columns=2)
+
+        st.markdown("**Recent bill amounts**")
+        fields([f"BILL_AMT{k}" for k in range(1, 7)], columns=2)
+
+        st.markdown("**Recent payment amounts**")
+        fields([f"PAY_AMT{k}" for k in range(1, 7)], columns=2)
+
+    submitted = st.form_submit_button(
+        "Check payment risk",
+        type="primary",
+        use_container_width=True,
+    )
+
+
+# ------------------------------- prediction and results
 if not submitted:
+    st.info("Enter the customer details above, then select **Check payment risk** to see the estimate.")
     st.stop()
 
-# ----------------------------------------------------------------------------- prediction
-row = pd.Series({n: float(values[n]) for n in names})[names]
+
+row = pd.Series({name: float(values[name]) for name in names})[names]
+
 for message in fr.input_warnings(values):
     st.warning(message)
 
 try:
-    with st.spinner('Analysing this client...'):
-        r = explain(b, row)
-except Exception as exc:  # keep the page usable even if an explainer fails
-    st.error(f'Sorry, something went wrong while explaining this prediction ({type(exc).__name__}). '
-             'Please try different values.')
+    with st.spinner("Checking the details..."):
+        result = explain(bundle, row)
+except Exception as exc:
+    st.error(
+        f"We couldn't calculate an estimate ({type(exc).__name__}). "
+        "Please review the details and try again."
+    )
     st.stop()
 
-p = r['probability']
-level, title, message = fr.risk_band(p)
 
-tab_simple, tab_tech = st.tabs(['Simple explanation', 'Technical details (LIME and SHAP)'])
+probability = result["probability"]
+level, risk_title, risk_message = fr.risk_band(probability)
 
-# ----------------------------------------------------------------------------- simple tab
-with tab_simple:
-    banner = f"**{title}**: about a **{p:.0%}** chance of missing next month's payment."
-    show_banner = {'low': st.success, 'moderate': st.warning, 'high': st.error}[level]
-    show_banner(banner)
-    st.write(message + ' (Demo only.)')
-    st.progress(min(max(float(p), 0.0), 1.0))
-    m1, m2, m3 = st.columns(3)
-    m1.metric('Chance of missing the payment', f'{p:.1%}')
-    m2.metric('Chance of paying on time', f'{1 - p:.1%}')
-    m3.metric('Average client, for comparison', f"{r['shap_baseline']:.1%}")
+st.divider()
+st.markdown("## Payment risk estimate")
 
-    st.subheader('Why did the model say this?')
-    st.caption('Each factor below moved the estimate up or down from the average client. '
-               'These come from the main explanation method (SHAP).')
-    up, down = fr.top_factors(r['shap'], row, k=3)
-    left, right = st.columns(2)
-    with left:
-        st.markdown('#### What raised the risk')
-        if up:
-            st.markdown('\n'.join('- ' + fr.factor_sentence(f) for f in up))
-        else:
-            st.write('Nothing noticeably raised the risk.')
-    with right:
-        st.markdown('#### What lowered the risk')
-        if down:
-            st.markdown('\n'.join('- ' + fr.factor_sentence(f) for f in down))
-        else:
-            st.write('Nothing noticeably lowered the risk.')
+risk_display = {
+    "low": ("Low", "success"),
+    "moderate": ("Moderate", "warning"),
+    "high": ("High", "error"),
+}
+risk_label, _ = risk_display[level]
 
-    fig = fr.contribution_figure(r['shap'], row, 'Effect on the chance of missing payment (percentage points)')
-    st.pyplot(fig)
+metric_col, description_col = st.columns([1, 2], vertical_alignment="center")
+with metric_col:
+    st.metric("Estimated chance", f"{probability:.0%}")
+with description_col:
+    st.markdown(f"### {risk_title}")
+    st.write(risk_message)
+
+if level == "low":
+    st.success("The model estimates a relatively low chance of a missed payment.")
+elif level == "moderate":
+    st.warning("The model estimates some possibility of a missed payment.")
+else:
+    st.error("The model estimates a higher chance of a missed payment.")
+
+st.progress(min(max(float(probability), 0.0), 1.0))
+
+
+# ------------------------------- explanation
+st.markdown("## What influenced the estimate?")
+st.caption("These are the factors the model found most relevant for this customer.")
+
+raised, lowered = fr.top_factors(result["shap"], row, k=3)
+
+factor_left, factor_right = st.columns(2)
+
+with factor_left:
+    st.markdown("**Factors linked to higher risk**")
+    if raised:
+        for factor in raised:
+            st.markdown(f"- {fr.factor_sentence(factor)}")
+    else:
+        st.write("No clear factors increased the estimate.")
+
+with factor_right:
+    st.markdown("**Factors linked to lower risk**")
+    if lowered:
+        for factor in lowered:
+            st.markdown(f"- {fr.factor_sentence(factor)}")
+    else:
+        st.write("No clear factors lowered the estimate.")
+
+with st.expander("See the factor chart"):
+    fig = fr.contribution_figure(
+        result["shap"],
+        row,
+        "How each factor affected the estimate",
+        k=8,
+    )
+    st.pyplot(fig, use_container_width=True)
     plt.close(fig)
-    st.caption('Red bars raise the risk, green bars lower it. Only the 10 largest factors are shown.')
 
-    trust_level, trust_lines = fr.trust_messages(r)
-    show_trust = {'success': st.success, 'info': st.info, 'warning': st.warning}[trust_level]
-    show_trust(' '.join(trust_lines))
 
-    with st.expander('How to read this, and its limits', expanded=True):
-        st.markdown(
-            '- The percentages are the **model\'s estimate**, not a certainty. Most clients with the same details '
-            'would still pay on time or still default, in the proportions shown.\n'
-            '- The factors show what the model **associates** with higher or lower risk. They do **not** prove '
-            'that a factor caused the outcome.\n'
-            '- The model learned from Taiwanese clients in 2005. It may not fit other people, places or years, '
-            'and historical data can contain unfair patterns (for example around age, sex or marital status).\n'
-            '- Two different explanation methods are used. When they disagree, or the second one fits poorly, '
-            'treat the explanation with extra caution.\n'
-            '- This is an educational demo. Never use it to approve or refuse a real person.')
+# ------------------------------- trust and limitations
+trust_level, trust_lines = fr.trust_messages(result)
+trust_message = " ".join(trust_lines)
 
-# ----------------------------------------------------------------------------- technical tab
-with tab_tech:
-    st.markdown('**Output being explained:** the model\'s predicted probability of default (class 1, a number between '
-                '0 and 1). Both LIME and SHAP explain this same output, and the charts show it in percentage points '
-                '(probability x 100). All contributions map back to the 23 original input features.')
-    lc, sc = st.columns(2)
-    with lc:
-        st.markdown('##### LIME (local linear approximation)')
-        fig = fr.contribution_figure(r['lime'], row, 'LIME contribution (probability scale x 100)')
-        st.pyplot(fig)
-        plt.close(fig)
-    with sc:
-        st.markdown('##### SHAP (permutation, probability scale)')
-        fig = fr.contribution_figure(r['shap'], row, 'SHAP value (percentage points of default probability)')
-        st.pyplot(fig)
-        plt.close(fig)
+st.markdown("### A note about this estimate")
+if trust_level == "success":
+    st.success(trust_message)
+elif trust_level == "warning":
+    st.warning(trust_message)
+else:
+    st.info(trust_message)
 
-    def table(rows):
-        st.table(pd.DataFrame(rows, columns=['Measure', 'Value']).set_index('Measure'))
+st.caption(
+    "Educational estimate based on patterns in historical Taiwanese card data from 2005. "
+    "It shows associations, not causes, and may reflect historical bias. "
+    "It should not be used to make real financial decisions."
+)
 
-    st.markdown('##### LIME diagnostics')
-    table([('Local weighted fidelity (R-squared)', f"{r['fidelity']:.3f}"),
-           ('Black-box model prediction (probability of default)', f'{p:.4f}'),
-           ('LIME surrogate prediction (probability of default)', f"{r['surrogate']:.4f}")])
 
-    st.markdown('##### SHAP diagnostics')
-    table([('Scale of the SHAP values', 'Probability of default (0 to 1)'),
-           ('Baseline (expected value)', f"{r['shap_baseline']:.4f}"),
-           ('Reconstructed model output (baseline + sum of SHAP values)', f"{r['reconstructed']:.4f}"),
-           ('Absolute reconstruction error', f"{r['shap_error']:.2e}")])
+# ------------------------------- technical details for project evaluation
+with st.expander("Technical details (for project evaluation)"):
+    st.write(
+        "The prediction estimates the probability of default (class 1). "
+        "LIME and SHAP explain the model output using the original input features. "
+        "Their contribution charts use percentage-point units."
+    )
 
-    k = int(round(r['agreement'] * 3))
-    directional = 'Not applicable (no shared top-3 feature)' if fr.is_missing(r['directional']) else f"{r['directional']:.2f}"
-    st.markdown('##### Agreement between the two methods')
-    table([('Top-3 feature agreement', f"{r['agreement']:.2f} ({k} of 3 shared)"),
-           ('Directional agreement among shared features', directional),
-           ('LIME top 3', ', '.join(fr.LABELS[n] for n in r['lime_top'])),
-           ('SHAP top 3', ', '.join(fr.LABELS[n] for n in r['shap_top']))])
-    st.caption('LIME and SHAP use different reference points (LIME: the local surrogate; SHAP: the average prediction '
-               'of the training background), so signs and sizes are compared loosely and should not be read as '
-               'exact equivalence. Neither shows cause and effect.')
+    scores = load_scores(bundle["selected"])
+    if scores:
+        st.caption(
+            f"Selected model: {bundle['selected']} · "
+            f"Test AUC: {scores['test_auc']:.3f} · "
+            f"Accuracy: {scores['accuracy']:.3f} · "
+            f"Balanced accuracy: {scores['balanced_accuracy']:.3f}"
+        )
+
+    st.markdown("#### LIME explanation")
+    lime_fig = fr.contribution_figure(
+        result["lime"],
+        row,
+        "LIME contribution (percentage points)",
+    )
+    st.pyplot(lime_fig, use_container_width=True)
+    plt.close(lime_fig)
+
+    st.markdown("#### SHAP explanation")
+    shap_fig = fr.contribution_figure(
+        result["shap"],
+        row,
+        "SHAP contribution (percentage points)",
+    )
+    st.pyplot(shap_fig, use_container_width=True)
+    plt.close(shap_fig)
+
+    def diagnostics_table(rows):
+        st.table(
+            pd.DataFrame(rows, columns=["Measure", "Value"]).set_index("Measure")
+        )
+
+    st.markdown("#### LIME diagnostics")
+    diagnostics_table(
+        [
+            ("Local weighted fidelity (R-squared)", f"{result['fidelity']:.3f}"),
+            ("Model prediction", f"{probability:.4f}"),
+            ("LIME surrogate prediction", f"{result['surrogate']:.4f}"),
+        ]
+    )
+
+    st.markdown("#### SHAP diagnostics")
+    diagnostics_table(
+        [
+            ("SHAP baseline", f"{result['shap_baseline']:.4f}"),
+            ("Reconstructed model output", f"{result['reconstructed']:.4f}"),
+            ("Absolute reconstruction error", f"{result['shap_error']:.2e}"),
+        ]
+    )
+
+    shared_top_features = int(round(result["agreement"] * 3))
+    directional_agreement = (
+        "Not applicable (no shared top-3 feature)"
+        if fr.is_missing(result["directional"])
+        else f"{result['directional']:.2f}"
+    )
+
+    st.markdown("#### Agreement between LIME and SHAP")
+    diagnostics_table(
+        [
+            ("Top-3 feature agreement", f"{result['agreement']:.2f} ({shared_top_features} of 3 shared)"),
+            ("Directional agreement among shared features", directional_agreement),
+            ("LIME top 3", ", ".join(fr.LABELS[name] for name in result["lime_top"])),
+            ("SHAP top 3", ", ".join(fr.LABELS[name] for name in result["shap_top"])),
+        ]
+    )
+
+    st.caption(
+        "LIME and SHAP use different reference points, so their contribution sizes "
+        "and directions are compared approximately. Neither method establishes cause and effect."
+    )
