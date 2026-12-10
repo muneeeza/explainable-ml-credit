@@ -2,7 +2,7 @@
 
 Course Project 2 (MLOps and Explainable ML). A web app that estimates the chance a credit-card client misses next month's payment, and explains the estimate with **LIME** and **SHAP**.
 
-- **Live app:** _add the Streamlit link here_
+- **Live app:** https://explainable-ml-credit-w3g6wsfbtvh56ttlxvv4ax.streamlit.app/
 - **Data:** [UCI Default of Credit Card Clients](https://archive.ics.uci.edu/dataset/350/default+of+credit+card+clients), 30,000 clients, 23 input features (credit limit, demographics, 6 months of repayment status, bill amounts and payment amounts). Target: `default payment next month` (1 = missed payment, about 22% of clients).
 
 ## What is in this repository
@@ -84,7 +84,7 @@ Notes on the saved bundle:
 4. The app loads `artifacts/bundle.joblib`; predictions never trigger training.
 
 ## App features
-Plain-language form with example clients and input checks; a colour-coded risk result; a "why" section in everyday words (SHAP) with a chart; a trust note based on LIME/SHAP agreement and LIME fit; and a technical tab with both explanation charts and all diagnostics (LIME fidelity, surrogate vs model prediction, SHAP baseline, reconstruction error and scale, top-3 and directional agreement).
+Short form (6 key inputs, the rest pre-filled under "More details") with example clients and input checks; a colour-coded risk result; a short "Why?" section in everyday words (SHAP) with a chart; a trust note based on LIME/SHAP agreement and LIME fit; and a collapsed "Technical details" section with both explanation charts and all diagnostics (LIME fidelity, surrogate vs model prediction, SHAP baseline, reconstruction error and scale, top-3 and directional agreement).
 
 ## Limitations
 - The data are Taiwanese clients from 2005 and include sex, marital status, education and age, so the model can reflect historical bias. This is an educational demo, not a lending tool.
